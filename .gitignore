@@ -1,0 +1,15 @@
+## Build output
+bin/
+obj/
+*.user
+
+## Packaged mod
+*.zip
+
+## IDE
+.vs/
+.idea/
+
+## OS
+Thumbs.db
+.DS_Store
