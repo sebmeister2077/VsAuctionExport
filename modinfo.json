@@ -1,0 +1,15 @@
+{
+  "type": "code",
+  "modid": "vsauctionexport",
+  "name": "VS Auction Export",
+  "authors": [ "Sebas" ],
+  "description": "Server-side mod that periodically snapshots every Auction House listing (including expired and retrieved ones the public API omits) and POSTs them to a configurable webhook with field-level privacy controls.",
+  "version": "1.0.0",
+  "side": "Server",
+  "requiredOnClient": false,
+  "networkVersion": "1.0.0",
+  "dependencies": {
+    "game": "",
+    "survival": ""
+  }
+}
