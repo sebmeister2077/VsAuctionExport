@@ -85,27 +85,71 @@ HTTPS is required unless `AllowInsecureHttp: true`. TLS certificate validation i
 Secrets (`Auth.HmacSecret` / `Auth.BearerToken`) should be set **in the file**, not via chat — chat
 input can be logged. `reload` is the intended way to pick them up.
 
-## Config (`ModConfig/VsAuctionExport.json`)
+## Configuration reference (`ModConfig/VsAuctionExport.json`)
 
-| Key | Default | Notes |
-| --- | --- | --- |
-| `Enabled` | `true` | Master switch. Toggle it live with `/auctionexport reload`. |
-| `WebhookUrl` | `""` | Destination. HTTPS required by default. |
-| `AllowInsecureHttp` | `false` | Opt-in to plain HTTP. |
-| `ServerId` | auto | Included in the envelope. |
-| `IntervalHours` | `24` | Rolling interval between posts. |
-| `PostAtUtcHour` | `-1` | `0..23` = fixed daily UTC hour instead of the interval. |
-| `Auth.Mode` | `Hmac` | `None` / `Hmac` / `Bearer`. |
-| `Auth.HmacSecret` / `Auth.BearerToken` | `""` | Shared secret / token. |
-| `Net.*` | | `TimeoutSeconds` 30, `MaxRetries` 4, `BackoffSeconds` 2, `MaxJitterSeconds` 1.5, `FailureCooldownSeconds` 300. |
-| `Spool.Dir` / `Spool.MaxFiles` | `VsAuctionExport/spool` / 200 | Disk fallback (under `ModConfig`). Oldest files dropped past the cap. |
-| `Spool.MaxBytes` | `268435456` (256 MB) | Total spool byte budget; oldest dropped when exceeded. `0` = no byte cap. |
-| `Spool.CompressOnDisk` | `true` | Gzip spooled payloads on disk. |
-| `Spool.DeadLetterMaxFiles` | `100` | Cap on the `dead/` folder (permanently-rejected payloads). |
-| `Fields.Include*` | `true` | Per-column toggles (identity, prices, timestamps, trader locations, item attributes, raw item hex). |
-| `Fields.AnonymizeUsers` | `true` | Replace UIDs/names with a stable salted HMAC hash. |
-| `Fields.AnonymizationSalt` | auto | Auto-generated on first run. |
-| `Fields.States` | `[]` (all) | Restrict to e.g. `["Sold","Expired"]`. |
+The file is plain JSON. **Enums are written as numbers** (e.g. `Auth.Mode: 1`), so the exact numeric
+values are listed below. After editing, run `/auctionexport reload` to apply without a restart.
+Out-of-range values are automatically clamped on load and written back.
+
+### Top level
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `Enabled` | bool | `true` | Master on/off switch. When `false`, no snapshots are taken or posted (the `/auctionexport` commands still respond). Can be toggled live via `reload`. |
+| `WebhookUrl` | string | `""` | The HTTP(S) endpoint each snapshot is POSTed to. Must be an absolute URL. Empty = nothing is sent (snapshots are skipped with a log warning). |
+| `AllowInsecureHttp` | bool | `false` | If `false`, a non-`https://` `WebhookUrl` is refused. Set `true` only to allow plain `http://` (e.g. a localhost receiver). TLS certificate validation is never disabled either way. |
+| `ServerId` | string | auto | Free-form identifier for this server, included in every envelope so a multi-server receiver can tell them apart. Auto-generated (random) on first run; change it to something friendly if you like. |
+| `IntervalHours` | number | `24` | **Rolling** schedule: post this many real-time hours after the last *attempt*. Used only when `PostAtUtcHour` is `-1`. Minimum `0.1`. |
+| `PostAtUtcHour` | int | `-1` | **Fixed-hour** schedule: `0`–`23` = post once per day at that UTC hour (e.g. `3` = 03:00 UTC daily). `-1` disables fixed-hour mode and uses `IntervalHours` instead. If the server is down at the scheduled hour it posts as soon as it's back up that day. |
+
+> **Scheduling in short:** set `PostAtUtcHour` to a number `0–23` for "once a day at a set time", or
+> leave it `-1` and use `IntervalHours` for "every N hours". You use one or the other, not both.
+
+### `Auth` — how the POST is authenticated
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `Auth.Mode` | enum (int) | `1` (Hmac) | `0` = **None** (no auth headers). `1` = **Hmac** — adds `X-Timestamp` and `X-Signature: sha256=<hex>` (HMAC-SHA256 over `"<timestamp>." + body`) plus `X-Snapshot-Id`. `2` = **Bearer** — adds `Authorization: Bearer <token>`. |
+| `Auth.HmacSecret` | string | `""` | Shared secret used when `Mode` is `1`. Set a long random value; the receiver verifies with the same secret. Keep it out of chat/logs. |
+| `Auth.BearerToken` | string | `""` | Token sent when `Mode` is `2`. |
+
+### `Net` — delivery timing and retries
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `Net.TimeoutSeconds` | int | `30` | Per-attempt HTTP timeout. Min `1`. |
+| `Net.MaxRetries` | int | `4` | Extra attempts after the first on a transient failure (so `4` = up to 5 tries total). Min `0`. |
+| `Net.BackoffSeconds` | number | `2` | Base for exponential backoff between retries (`2 → ~2s, 4s, 8s, …`). Min `0`. |
+| `Net.MaxJitterSeconds` | number | `1.5` | Random extra delay (0..this) added to each backoff to avoid thundering-herd. Min `0`. |
+| `Net.FailureCooldownSeconds` | int | `300` | After a spool drain stalls (webhook unreachable), wait at least this long before retrying the spool, so a long outage doesn't hammer the endpoint every tick. Min `0`. |
+
+### `Spool` — disk fallback for undelivered snapshots
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `Spool.Dir` | string | `VsAuctionExport/spool` | Folder for payloads that couldn't be delivered. Relative paths are under `ModConfig/`; absolute paths are used as-is. A `dead/` sub-folder holds permanently-rejected payloads. |
+| `Spool.MaxFiles` | int | `200` | Max pending spooled files; the oldest are dropped past this. Min `1`. |
+| `Spool.MaxBytes` | long | `268435456` (256 MB) | Total byte budget for the spool; oldest files dropped when exceeded. `0` = no byte cap (only the file-count cap applies). |
+| `Spool.CompressOnDisk` | bool | `true` | Gzip spooled payloads on disk to save space. |
+| `Spool.DeadLetterMaxFiles` | int | `100` | Max files kept in `dead/` (payloads the webhook permanently rejected, kept for inspection, never retried). Min `0`. |
+
+### `Fields` — what data leaves the server (privacy)
+
+Every auction (all states) is always captured; these toggles decide which *columns* are included.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `Fields.IncludeSellerIdentity` | bool | `true` | Include the seller's name/UID. When `false`, all seller identity fields are omitted entirely. |
+| `Fields.IncludeBuyerIdentity` | bool | `true` | Include the buyer's name/UID. When `false`, buyer identity is omitted. |
+| `Fields.AnonymizeUsers` | bool | `true` | When identity is included, replace names/UIDs with a stable salted HMAC hash (comparable across snapshots but not reversible) instead of plaintext. Set `false` to emit real names/UIDs. |
+| `Fields.AnonymizationSalt` | string | auto | Salt for the anonymization hash. Auto-generated on first run. Changing it makes hashes non-comparable to previously exported data. |
+| `Fields.IncludeTraderLocations` | bool | `true` | Include the source/destination auctioneer coordinates and entity ids. `false` drops all `Src*`/`Dst*` fields. |
+| `Fields.IncludePrices` | bool | `true` | Include `Price` and `TraderCut`. |
+| `Fields.IncludeTimestamps` | bool | `true` | Include the in-game hour fields (`PostedTotalHours`, `ExpireTotalHours`, `RetrievableTotalHours`). |
+| `Fields.IncludeItemAttributes` | bool | `true` | Include the item's flat top-level NBT attributes (durability, etc.). |
+| `Fields.IncludeRawItemHex` | bool | `true` | Include the full serialized `ItemStack` as hex (`Item.RawHex`) — needed for exact offline item resolution by the consumer pipeline. Disable to shrink payloads if you only need code/name. |
+| `Fields.States` | string[] | `[]` (all) | Restrict which auction states are exported. Empty = every state. Otherwise list any of `"Active"`, `"Sold"`, `"SoldRetrieved"`, `"Expired"` (case-insensitive), e.g. `["Sold","Expired"]`. |
+
 
 ## Reliability & failure handling
 
