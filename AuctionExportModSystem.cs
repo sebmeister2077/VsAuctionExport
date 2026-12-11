@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -16,14 +17,16 @@ using VsAuctionExport.Net;
 namespace VsAuctionExport
 {
     /// <summary>
-    /// Server-side entry point. Periodically snapshots EVERY auction (all states, including the
-    /// terminal Expired / SoldRetrieved listings the public API omits) and POSTs a signed, gzipped
-    /// envelope to a webhook. All network I/O runs off the tick thread with retry + disk spool.
+    /// Server-side entry point. Tracks EVERY auction (all states, including the terminal Expired /
+    /// SoldRetrieved listings the public API omits, and settled ones vanilla deletes between
+    /// snapshots) and periodically POSTs a signed, gzipped envelope to a webhook. All network I/O
+    /// runs off the tick thread with retry + disk spool.
     /// </summary>
     public sealed class AuctionExportModSystem : ModSystem
     {
         private const string ConfigFile = "VsAuctionExport.json";
         private const string StateFile = "VsAuctionExport.state.json";
+        private const string SettledFile = "VsAuctionExport/settled-pending.jsonl";
         private const long TickIntervalMs = 60_000;
 
         private ICoreServerAPI _api = null!;
@@ -31,6 +34,9 @@ namespace VsAuctionExport
         private AuctionReflection _reflection = null!;
         private WebhookClient _client = null!;
         private Spooler _spooler = null!;
+        private SnapshotBuilder _builder = null!;
+        private AuctionTracker _tracker = null!;
+        private HarmonyLib.Harmony? _harmony;
 
         private long _tickListenerId;
         private DateTime? _lastAttemptUtc;        // last time a snapshot post was attempted
@@ -66,6 +72,14 @@ namespace VsAuctionExport
             }
 
             RebuildClients();
+            _tracker = new AuctionTracker(
+                Path.Combine(api.GetOrCreateDataPath("ModConfig"), SettledFile.Replace('/', Path.DirectorySeparatorChar)),
+                api.Logger);
+            if (_bound)
+            {
+                _harmony = RetrieveAuctionPatch.Apply(_reflection, api.Logger);
+                RetrieveAuctionPatch.Sink = OnAuctionRetrieved;
+            }
             LoadState(api);
             _enabled = _config.Enabled && _bound;
 
@@ -84,6 +98,29 @@ namespace VsAuctionExport
         {
             _client = new WebhookClient(_config, _api.Logger);
             _spooler = new Spooler(_config, _client, _api.Logger, _api.GetOrCreateDataPath("ModConfig"));
+            _builder = new SnapshotBuilder(_api.World, _config, _api.Logger, ResolveServerName());
+        }
+
+        private string ResolveServerName()
+        {
+            if (!string.IsNullOrWhiteSpace(_config.ServerName)) return _config.ServerName.Trim();
+            try { return _api.Server?.Config?.ServerName ?? ""; }
+            catch { return ""; }
+        }
+
+        /// <summary>Reconcile the tracker with the live auction dictionary. Game thread only.</summary>
+        private void ObserveAuctions()
+        {
+            // Skip on a failed read; an empty result would otherwise mark every auction settled.
+            if (_reflection.TryGetAll(out var auctions))
+                _tracker.Observe(auctions, _builder, DateTime.UtcNow);
+        }
+
+        /// <summary>Called by the RetrieveAuction hook right after a player collected (game thread).</summary>
+        private void OnAuctionRetrieved(Auction auction, bool removed)
+        {
+            if (!_enabled) return;
+            _tracker.RecordRetrieval(auction, removed, _builder, DateTime.UtcNow);
         }
 
         private void OnTick(float dt)
@@ -91,6 +128,10 @@ namespace VsAuctionExport
             if (!_enabled) return;
             try
             {
+                // Runs every tick (not just when a post is due) so auctions settled and deleted by
+                // vanilla between posts are still captured.
+                ObserveAuctions();
+
                 // Drain any previously-spooled payloads regardless of schedule.
                 KickSpoolDrain();
 
@@ -134,13 +175,14 @@ namespace VsAuctionExport
 
             SnapshotEnvelope envelope;
             byte[] rawJson;
+            List<long> settledIds;
             try
             {
                 DateTime snapshotUtc = DateTime.UtcNow;
                 string snapshotId = Guid.NewGuid().ToString("N");
-                var auctions = _reflection.GetAll();
-                var builder = new SnapshotBuilder(_api.World, _config, _api.Logger);
-                envelope = builder.Build(auctions, snapshotUtc, snapshotId);
+                ObserveAuctions();
+                var auctions = _tracker.Collect(out settledIds);
+                envelope = _builder.Build(auctions, snapshotUtc, snapshotId);
                 rawJson = Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(envelope, Formatting.None));
             }
             catch (Exception ex)
@@ -150,8 +192,8 @@ namespace VsAuctionExport
                 return false;
             }
 
-            _api.Logger.Notification("[vsauctionexport] Snapshot {0}: {1} auctions ({2} bytes json). Posting...",
-                envelope.SnapshotId, envelope.Count, rawJson.Length);
+            _api.Logger.Notification("[vsauctionexport] Snapshot {0}: {1} auctions ({2} settled since last export, {3} bytes json). Posting...",
+                envelope.SnapshotId, envelope.Count, settledIds.Count, rawJson.Length);
 
             // Record the attempt time immediately so a delivery failure doesn't cause a hot retry
             // loop every tick; the spool handles redelivery.
@@ -161,12 +203,16 @@ namespace VsAuctionExport
 
             _ = Task.Run(async () =>
             {
+                // Settled auctions only leave the tracker once this payload is persisted somewhere
+                // (delivered, spooled for retry, or dead-lettered for inspection).
+                bool handedOff = false;
                 try
                 {
                     PostOutcome outcome = await _client.PostAsync(rawJson, envelope.SnapshotId, _cts.Token);
                     switch (outcome)
                     {
                         case PostOutcome.Delivered:
+                            handedOff = true;
                             _lastSuccessUtc = DateTime.UtcNow;
                             _lastResult = "delivered";
                             SaveState(_api);
@@ -176,12 +222,12 @@ namespace VsAuctionExport
 
                         case PostOutcome.Rejected:
                             _lastResult = "rejected (dead-lettered)";
-                            _spooler.DeadLetter(rawJson, envelope.SnapshotId);
+                            handedOff = _spooler.DeadLetter(rawJson, envelope.SnapshotId);
                             break;
 
                         default: // TransientFailure
                             _lastResult = "spooled (webhook unreachable)";
-                            _spooler.Spool(rawJson, envelope.SnapshotId);
+                            handedOff = _spooler.Spool(rawJson, envelope.SnapshotId);
                             _drainCooldownUntilUtc = DateTime.UtcNow.AddSeconds(_config.Net.FailureCooldownSeconds);
                             break;
                     }
@@ -190,10 +236,14 @@ namespace VsAuctionExport
                 {
                     _lastResult = "error (spooled)";
                     _api.Logger.Error("[vsauctionexport] Post task failed: {0}", ex);
-                    try { _spooler.Spool(rawJson, envelope.SnapshotId); } catch { /* last resort */ }
+                    if (!handedOff)
+                    {
+                        try { handedOff = _spooler.Spool(rawJson, envelope.SnapshotId); } catch { /* last resort */ }
+                    }
                 }
                 finally
                 {
+                    if (handedOff) _tracker.Acknowledge(settledIds);
                     Interlocked.Exchange(ref _running, 0);
                 }
             }, _cts.Token);
@@ -278,6 +328,7 @@ namespace VsAuctionExport
             {
                 _config = LoadConfig(_api);
                 RebuildClients();
+                _tracker.Invalidate(); // re-map live auctions under the new privacy settings
                 _enabled = _config.Enabled && _bound;
 
                 string msg = _enabled
@@ -303,6 +354,7 @@ namespace VsAuctionExport
             sb.AppendLine("  Active:            " + _enabled);
             sb.AppendLine("  Webhook:           " + (string.IsNullOrWhiteSpace(_config.WebhookUrl) ? "(unset)" : _config.WebhookUrl));
             sb.AppendLine("  Auth mode:         " + _config.Auth.Mode);
+            sb.AppendLine("  Server:            " + _config.ServerId + " (" + (ResolveServerName() is { Length: > 0 } n ? n : "unnamed") + ")");
             sb.AppendLine("  Config file:       " + Path.Combine(_api.GetOrCreateDataPath("ModConfig"), ConfigFile));
             sb.AppendLine("  Schedule:         " + DescribeSchedule());
             sb.AppendLine("  Last attempt:      " + FormatAgo(_lastAttemptUtc, now));
@@ -311,6 +363,8 @@ namespace VsAuctionExport
             sb.AppendLine("  Next sync:         " + DescribeNextPost());
             sb.AppendLine("  Time until sync:   " + DescribeTimeUntilNext(now));
             sb.AppendLine("  Snapshot in flight:" + (_running != 0));
+            sb.AppendLine($"  Tracked auctions:  {_tracker.LiveCount} live, {_tracker.PendingSettledCount} settled awaiting export");
+            sb.AppendLine("  Collection hook:   " + (_harmony != null ? "active (saved on collect)" : "unavailable (60s polling only)"));
             if (_enabled && _spooler != null)
             {
                 var stats = _spooler.GetStats();
@@ -448,6 +502,8 @@ namespace VsAuctionExport
         {
             try
             {
+                RetrieveAuctionPatch.Sink = null;
+                _harmony?.UnpatchAll(RetrieveAuctionPatch.HarmonyId);
                 if (_api != null && _tickListenerId != 0)
                 {
                     _api.Event.UnregisterGameTickListener(_tickListenerId);

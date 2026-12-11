@@ -53,6 +53,13 @@ namespace VsAuctionExport.Dto
         [JsonProperty("RetrievableTotalHours", NullValueHandling = NullValueHandling.Ignore)]
         public double? RetrievableTotalHours { get; set; }
 
+        /// <summary>
+        /// Listing duration the seller chose (<c>ExpireTotalHours - PostedTotalHours</c>). Vanilla sets
+        /// <c>ExpireTotalHours</c> once at creation, so this is stable for the life of the auction.
+        /// </summary>
+        [JsonProperty("InitialDurationHours", NullValueHandling = NullValueHandling.Ignore)]
+        public double? InitialDurationHours { get; set; }
+
         [JsonProperty("SellerName", NullValueHandling = NullValueHandling.Ignore)]
         public string? SellerName { get; set; }
         [JsonProperty("SellerUid", NullValueHandling = NullValueHandling.Ignore)]
@@ -98,6 +105,7 @@ namespace VsAuctionExport.Dto
     {
         [JsonProperty("schemaVersion")] public int SchemaVersion { get; set; } = 1;
         [JsonProperty("serverId")] public string ServerId { get; set; } = "";
+        [JsonProperty("serverName")] public string ServerName { get; set; } = "";
         [JsonProperty("snapshotUtc")] public string SnapshotUtc { get; set; } = "";
         [JsonProperty("snapshotId")] public string SnapshotId { get; set; } = "";
         [JsonProperty("count")] public int Count { get; set; }

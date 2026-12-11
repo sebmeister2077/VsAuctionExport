@@ -55,25 +55,66 @@ namespace VsAuctionExport.Collection
         /// </summary>
         public IReadOnlyList<Auction> GetAll()
         {
+            TryGetAll(out var result);
+            return result;
+        }
+
+        /// <summary>
+        /// Like <see cref="GetAll"/>, but reports whether the dictionary was actually read, so a
+        /// failed read is not mistaken for "every auction was removed".
+        /// </summary>
+        public bool TryGetAll(out IReadOnlyList<Auction> auctions)
+        {
             var result = new List<Auction>();
-            if (!IsUsable || _auctionsDataField == null || _auctionsDictField == null) return result;
+            auctions = result;
+            var dict = GetDictionary();
+            if (dict == null) return false;
 
             try
             {
-                if (_auctionsDataField.GetValue(_auctionMod) is not AuctionsData data) return result;
-                if (_auctionsDictField.GetValue(data) is not IEnumerable<KeyValuePair<long, Auction>> dict) return result;
-
                 foreach (var kv in dict)
                 {
                     if (kv.Value != null) result.Add(kv.Value);
                 }
+                return true;
             }
             catch (Exception ex)
             {
                 _logger.Warning("[vsauctionexport] Failed to read auctions via reflection: {0}", ex);
+                result.Clear();
+                return false;
             }
+        }
 
-            return result;
+        /// <summary>Look up one auction by id. Returns null if absent or unreadable.</summary>
+        public Auction? TryGet(long auctionId)
+        {
+            var dict = GetDictionary();
+            try { return dict != null && dict.TryGetValue(auctionId, out var a) ? a : null; }
+            catch { return null; }
+        }
+
+        /// <summary>Whether the server still holds the auction. Null if the dictionary is unreadable.</summary>
+        public bool? Contains(long auctionId)
+        {
+            var dict = GetDictionary();
+            try { return dict?.ContainsKey(auctionId); }
+            catch { return null; }
+        }
+
+        private Vintagestory.API.Datastructures.OrderedDictionary<long, Auction>? GetDictionary()
+        {
+            if (!IsUsable || _auctionsDataField == null || _auctionsDictField == null) return null;
+            try
+            {
+                if (_auctionsDataField.GetValue(_auctionMod) is not AuctionsData data) return null;
+                return _auctionsDictField.GetValue(data) as Vintagestory.API.Datastructures.OrderedDictionary<long, Auction>;
+            }
+            catch (Exception ex)
+            {
+                _logger.Warning("[vsauctionexport] Failed to read auctions via reflection: {0}", ex.Message);
+                return null;
+            }
         }
     }
 }

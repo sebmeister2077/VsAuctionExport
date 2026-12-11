@@ -42,6 +42,10 @@
             <HintPath>$(VintagestoryDir)\Lib\protobuf-net.dll</HintPath>
             <Private>false</Private>
         </Reference>
+        <Reference Include="0Harmony">
+            <HintPath>$(VintagestoryDir)\Lib\0Harmony.dll</HintPath>
+            <Private>false</Private>
+        </Reference>
     </ItemGroup>
 
     <!-- Ship modinfo.json (and any assets) alongside the built dll. -->
@@ -49,6 +53,29 @@
         <None Update="modinfo.json">
             <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
         </None>
+        <None Update="modicon.png" Condition="Exists('modicon.png')">
+            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        </None>
     </ItemGroup>
+
+    <!-- Every build writes a drop-in release zip: dist\VsAuctionExport_<Version>.zip.
+         Keep <Version> above in sync with "version" in modinfo.json. -->
+    <Target Name="PackageMod" AfterTargets="Build"
+        Condition="'$(DesignTimeBuild)' != 'true' and Exists('$(TargetPath)')">
+        <PropertyGroup>
+            <PackageStageDir>$(MSBuildProjectDirectory)\obj\package\$(Configuration)</PackageStageDir>
+            <PackageZipPath>$(MSBuildProjectDirectory)\dist\$(AssemblyName)_$(Version).zip</PackageZipPath>
+        </PropertyGroup>
+        <ItemGroup>
+            <PackageFiles Include="$(TargetPath);$(MSBuildProjectDirectory)\modinfo.json" />
+            <PackageFiles Include="$(MSBuildProjectDirectory)\modicon.png" Condition="Exists('$(MSBuildProjectDirectory)\modicon.png')" />
+        </ItemGroup>
+        <RemoveDir Directories="$(PackageStageDir)" />
+        <Copy SourceFiles="@(PackageFiles)" DestinationFolder="$(PackageStageDir)" />
+        <MakeDir Directories="$(MSBuildProjectDirectory)\dist" />
+        <Delete Files="$(PackageZipPath)" ContinueOnError="true" />
+        <ZipDirectory SourceDirectory="$(PackageStageDir)" DestinationFile="$(PackageZipPath)" Overwrite="true" />
+        <Message Importance="high" Text="Created mod package: $(PackageZipPath)" />
+    </Target>
 
 </Project>

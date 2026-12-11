@@ -62,8 +62,8 @@ namespace VsAuctionExport.Config
         public bool IncludeSellerIdentity { get; set; } = true;
         public bool IncludeBuyerIdentity { get; set; } = true;
 
-        /// <summary>Replace UIDs (and names, if identity hidden) with a stable salted hash.</summary>
-        public bool AnonymizeUsers { get; set; } = true;
+        /// <summary>Replace included player names/UIDs with a stable salted hash instead of plaintext.</summary>
+        public bool AnonymizeUsers { get; set; } = false;
 
         /// <summary>Salt for user anonymization. Auto-generated on first run if empty.</summary>
         public string AnonymizationSalt { get; set; } = "";
@@ -97,6 +97,9 @@ namespace VsAuctionExport.Config
 
         /// <summary>Identifier for this server, included in the envelope. Auto-set if empty.</summary>
         public string ServerId { get; set; } = "";
+
+        /// <summary>Display name sent with each snapshot. Empty = the server's own configured name.</summary>
+        public string ServerName { get; set; } = "";
 
         /// <summary>Rolling interval between snapshots, in real hours. Default daily.</summary>
         public double IntervalHours { get; set; } = 24.0;

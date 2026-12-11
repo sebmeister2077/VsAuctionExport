@@ -6,6 +6,9 @@ obj/
 ## Packaged mod
 *.zip
 
+## Python
+__pycache__/
+
 ## IDE
 .vs/
 .idea/

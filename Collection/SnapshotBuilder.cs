@@ -22,42 +22,41 @@ namespace VsAuctionExport.Collection
         private readonly ExportConfig _config;
         private readonly ILogger _logger;
         private readonly string _configFingerprint;
+        private readonly string _serverName;
 
-        public SnapshotBuilder(IWorldAccessor world, ExportConfig config, ILogger logger)
+        public SnapshotBuilder(IWorldAccessor world, ExportConfig config, ILogger logger, string serverName = "")
         {
             _world = world;
             _config = config;
             _logger = logger;
+            _serverName = serverName ?? "";
             _configFingerprint = ComputeConfigFingerprint(config.Fields);
         }
 
-        public SnapshotEnvelope Build(IReadOnlyList<Auction> auctions, DateTime snapshotUtc, string snapshotId)
+        public static string FormatUtc(DateTime utc) =>
+            utc.ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ", CultureInfo.InvariantCulture);
+
+        /// <summary>
+        /// Wrap already-mapped auctions in an envelope, applying the <c>Fields.States</c> filter.
+        /// </summary>
+        public SnapshotEnvelope Build(IEnumerable<AuctionDto> auctions, DateTime snapshotUtc, string snapshotId)
         {
-            string utc = snapshotUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ", CultureInfo.InvariantCulture);
             var states = BuildStateFilter(_config.Fields.States);
 
             var envelope = new SnapshotEnvelope
             {
                 ServerId = _config.ServerId,
-                SnapshotUtc = utc,
+                ServerName = _serverName,
+                SnapshotUtc = FormatUtc(snapshotUtc),
                 SnapshotId = snapshotId,
                 ConfigFingerprint = _configFingerprint,
             };
 
-            foreach (var auction in auctions)
+            foreach (var dto in auctions)
             {
-                if (auction == null) continue;
-                string state = auction.State.ToString();
-                if (states != null && !states.Contains(state)) continue;
-
-                try
-                {
-                    envelope.Auctions.Add(MapAuction(auction, state, utc));
-                }
-                catch (Exception ex)
-                {
-                    _logger.Warning("[vsauctionexport] Failed to map auction {0}: {1}", auction.AuctionId, ex);
-                }
+                if (dto == null) continue;
+                if (states != null && !states.Contains(dto.State)) continue;
+                envelope.Auctions.Add(dto);
             }
 
             envelope.Count = envelope.Auctions.Count;
@@ -66,13 +65,17 @@ namespace VsAuctionExport.Collection
 
         public string ConfigFingerprint => _configFingerprint;
 
-        private AuctionDto MapAuction(Auction a, string state, string utc)
+        /// <summary>
+        /// Map one live auction to its privacy-filtered DTO. Both observation timestamps are set to
+        /// <paramref name="utc"/>; the tracker overrides <c>observedUtc</c> with the first-seen time.
+        /// </summary>
+        public AuctionDto MapAuction(Auction a, string utc)
         {
             var f = _config.Fields;
             var dto = new AuctionDto
             {
                 AuctionId = a.AuctionId,
-                State = state,
+                State = a.State.ToString(),
                 MoneyCollected = a.MoneyCollected,
                 WithDelivery = a.WithDelivery,
                 ObservedUtc = utc,
@@ -90,6 +93,7 @@ namespace VsAuctionExport.Collection
                 dto.PostedTotalHours = a.PostedTotalHours;
                 dto.ExpireTotalHours = a.ExpireTotalHours;
                 dto.RetrievableTotalHours = a.RetrievableTotalHours;
+                dto.InitialDurationHours = a.ExpireTotalHours - a.PostedTotalHours;
             }
 
             if (f.IncludeSellerIdentity)

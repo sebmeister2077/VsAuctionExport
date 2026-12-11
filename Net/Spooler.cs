@@ -72,8 +72,8 @@ namespace VsAuctionExport.Net
             _deadDir = Path.Combine(_spoolDir, "dead");
         }
 
-        /// <summary>Persist a transiently-undelivered payload to disk for later retry.</summary>
-        public void Spool(byte[] rawJson, string snapshotId)
+        /// <summary>Persist a transiently-undelivered payload to disk for later retry. Returns false if it could not be written.</summary>
+        public bool Spool(byte[] rawJson, string snapshotId)
         {
             try
             {
@@ -82,18 +82,20 @@ namespace VsAuctionExport.Net
                 WritePayload(path, rawJson);
                 _logger.Notification("[vsauctionexport] Spooled undelivered snapshot to {0}", path);
                 EnforceCap();
+                return true;
             }
             catch (Exception ex)
             {
                 _logger.Error("[vsauctionexport] Failed to spool payload: {0}", ex);
+                return false;
             }
         }
 
         /// <summary>
         /// Set aside a payload the webhook permanently rejected. It is kept for inspection but never
-        /// retried, so it cannot wedge the delivery queue.
+        /// retried, so it cannot wedge the delivery queue. Returns false if it could not be written.
         /// </summary>
-        public void DeadLetter(byte[] rawJson, string snapshotId)
+        public bool DeadLetter(byte[] rawJson, string snapshotId)
         {
             try
             {
@@ -102,10 +104,12 @@ namespace VsAuctionExport.Net
                 WritePayload(path, rawJson);
                 _logger.Warning("[vsauctionexport] Dead-lettered snapshot {0} (permanently rejected).", snapshotId);
                 EnforceDeadLetterCap();
+                return true;
             }
             catch (Exception ex)
             {
                 _logger.Error("[vsauctionexport] Failed to dead-letter payload: {0}", ex);
+                return false;
             }
         }
 
