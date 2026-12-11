@@ -5,8 +5,8 @@
         <Nullable>enable</Nullable>
         <ImplicitUsings>disable</ImplicitUsings>
         <LangVersion>latest</LangVersion>
-        <AssemblyName>VsAuctionExport</AssemblyName>
-        <RootNamespace>VsAuctionExport</RootNamespace>
+        <AssemblyName>AuctionExport</AssemblyName>
+        <RootNamespace>AuctionExport</RootNamespace>
         <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
         <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     </PropertyGroup>
@@ -14,7 +14,8 @@
     <!-- Vintage Story game assemblies. Resolved from the local install; never packaged. -->
     <PropertyGroup>
         <VintagestoryDir Condition="'$(VintagestoryDir)' == ''">$(AppData)\Vintagestory</VintagestoryDir>
-        <!-- Game data dir (note: VintagestoryData, not Vintagestory) and the Mods folder a built zip
+        <!-- Game data dir (note: VintagestoryData, not Vintagestory) and the Mods folder a built
+        zip
              is auto-deployed to. Override either on the command line to target another install. -->
         <VintagestoryDataDir Condition="'$(VintagestoryDataDir)' == ''">$(AppData)\VintagestoryData</VintagestoryDataDir>
         <ModsDeployDir Condition="'$(ModsDeployDir)' == ''">$(VintagestoryDataDir)\Mods</ModsDeployDir>
@@ -104,7 +105,8 @@
             Condition="'$(BumpedVersion)' != ''" />
     </Target>
 
-    <!-- After each build, stage dll + modinfo.json (+ modicon.png / LICENSE if present) and zip them
+    <!-- After each build, stage dll + modinfo.json (+ modicon.png / LICENSE if present) and zip
+    them
          into dist\, naming the archive with the current modinfo version so it can be dropped
          straight into VintagestoryData\Mods. -->
     <Target Name="PackageMod" AfterTargets="Build"
@@ -118,18 +120,22 @@
         </PropertyGroup>
         <ItemGroup>
             <PackageFiles Include="$(TargetPath);$(MSBuildProjectDirectory)\modinfo.json" />
-            <PackageFiles Include="$(MSBuildProjectDirectory)\modicon.png" Condition="Exists('$(MSBuildProjectDirectory)\modicon.png')" />
-            <PackageFiles Include="$(MSBuildProjectDirectory)\LICENSE" Condition="Exists('$(MSBuildProjectDirectory)\LICENSE')" />
+            <PackageFiles Include="$(MSBuildProjectDirectory)\modicon.png"
+                Condition="Exists('$(MSBuildProjectDirectory)\modicon.png')" />
+            <PackageFiles Include="$(MSBuildProjectDirectory)\LICENSE"
+                Condition="Exists('$(MSBuildProjectDirectory)\LICENSE')" />
         </ItemGroup>
         <RemoveDir Directories="$(PackageStageDir)" />
         <MakeDir Directories="$(PackageStageDir);$(MSBuildProjectDirectory)\dist" />
         <Copy SourceFiles="@(PackageFiles)" DestinationFolder="$(PackageStageDir)" />
         <Delete Files="$(PackageZipPath)" ContinueOnError="true" />
-        <ZipDirectory SourceDirectory="$(PackageStageDir)" DestinationFile="$(PackageZipPath)" Overwrite="true" />
+        <ZipDirectory SourceDirectory="$(PackageStageDir)" DestinationFile="$(PackageZipPath)"
+            Overwrite="true" />
         <Message Importance="high" Text="Created mod package: $(PackageZipPath)" />
     </Target>
 
-    <!-- After packaging a Release build, deploy the zip straight into the game's Mods folder: remove any
+    <!-- After packaging a Release build, deploy the zip straight into the game's Mods folder:
+    remove any
          previous build of this mod there, then copy the fresh zip. Skipped for Debug and with
          -p:NoDeploy=true, or when the Mods folder doesn't exist (e.g. CI). -->
     <Target Name="DeployMod" AfterTargets="PackageMod"
@@ -138,8 +144,10 @@
             <OldDeployedZips Include="$(ModsDeployDir)\$(AssemblyName)_*.zip" />
         </ItemGroup>
         <Delete Files="@(OldDeployedZips)" ContinueOnError="true" />
-        <Copy SourceFiles="$(PackageZipPath)" DestinationFolder="$(ModsDeployDir)" OverwriteReadOnlyFiles="true" />
-        <Message Importance="high" Text="Deployed mod to: $(ModsDeployDir)\$(AssemblyName)_$(ModVersion).zip" />
+        <Copy SourceFiles="$(PackageZipPath)" DestinationFolder="$(ModsDeployDir)"
+            OverwriteReadOnlyFiles="true" />
+        <Message Importance="high"
+            Text="Deployed mod to: $(ModsDeployDir)\$(AssemblyName)_$(ModVersion).zip" />
     </Target>
 
 </Project>
