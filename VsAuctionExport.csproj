@@ -9,12 +9,15 @@
         <RootNamespace>VsAuctionExport</RootNamespace>
         <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
         <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
-        <Version>1.0.0</Version>
     </PropertyGroup>
 
     <!-- Vintage Story game assemblies. Resolved from the local install; never packaged. -->
     <PropertyGroup>
         <VintagestoryDir Condition="'$(VintagestoryDir)' == ''">$(AppData)\Vintagestory</VintagestoryDir>
+        <!-- Game data dir (note: VintagestoryData, not Vintagestory) and the Mods folder a built zip
+             is auto-deployed to. Override either on the command line to target another install. -->
+        <VintagestoryDataDir Condition="'$(VintagestoryDataDir)' == ''">$(AppData)\VintagestoryData</VintagestoryDataDir>
+        <ModsDeployDir Condition="'$(ModsDeployDir)' == ''">$(VintagestoryDataDir)\Mods</ModsDeployDir>
     </PropertyGroup>
 
     <ItemGroup>
@@ -58,24 +61,85 @@
         </None>
     </ItemGroup>
 
-    <!-- Every build writes a drop-in release zip: dist\VsAuctionExport_<Version>.zip.
-         Keep <Version> above in sync with "version" in modinfo.json. -->
+    <!-- Reads modinfo.json "version" and, when Bump=true, increments the patch component and
+         rewrites the file as UTF-8 without BOM. Outputs the resulting version string. -->
+    <UsingTask TaskName="ModVersionTask" TaskFactory="RoslynCodeTaskFactory"
+        AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+        <ParameterGroup>
+            <ModinfoPath ParameterType="System.String" Required="true" />
+            <Bump ParameterType="System.Boolean" Required="true" />
+            <Version ParameterType="System.String" Output="true" />
+        </ParameterGroup>
+        <Task>
+            <Using Namespace="System" />
+            <Using Namespace="System.IO" />
+            <Using Namespace="System.Text" />
+            <Using Namespace="System.Text.RegularExpressions" />
+            <Code Type="Fragment" Language="cs"><![CDATA[
+                string text = File.ReadAllText(ModinfoPath);
+                var m = Regex.Match(text, "\"version\"\\s*:\\s*\"(\\d+)\\.(\\d+)\\.(\\d+)\"");
+                if (!m.Success) { Version = ""; return true; }
+                int major = int.Parse(m.Groups[1].Value);
+                int minor = int.Parse(m.Groups[2].Value);
+                int patch = int.Parse(m.Groups[3].Value);
+                if (Bump) patch += 1;
+                Version = major + "." + minor + "." + patch;
+                if (Bump)
+                {
+                    string updated = text.Substring(0, m.Index) + "\"version\": \"" + Version + "\"" + text.Substring(m.Index + m.Length);
+                    File.WriteAllText(ModinfoPath, updated, new UTF8Encoding(false));
+                }
+            ]]></Code>
+        </Task>
+    </UsingTask>
+
+    <!-- Auto-increment the patch version on every Release build (skip design-time and
+    -p:NoBump=true). -->
+    <Target Name="BumpVersion" BeforeTargets="BeforeBuild"
+        Condition="'$(Configuration)' == 'Release' and '$(DesignTimeBuild)' != 'true' and '$(NoBump)' != 'true'">
+        <ModVersionTask ModinfoPath="$(MSBuildProjectDirectory)\modinfo.json" Bump="true">
+            <Output TaskParameter="Version" PropertyName="BumpedVersion" />
+        </ModVersionTask>
+        <Message Importance="high" Text="Bumped mod version to $(BumpedVersion)"
+            Condition="'$(BumpedVersion)' != ''" />
+    </Target>
+
+    <!-- After each build, stage dll + modinfo.json (+ modicon.png / LICENSE if present) and zip them
+         into dist\, naming the archive with the current modinfo version so it can be dropped
+         straight into VintagestoryData\Mods. -->
     <Target Name="PackageMod" AfterTargets="Build"
-        Condition="'$(DesignTimeBuild)' != 'true' and Exists('$(TargetPath)')">
+        Condition="'$(DesignTimeBuild)' != 'true' and '$(TargetPath)' != '' and Exists('$(TargetPath)')">
+        <ModVersionTask ModinfoPath="$(MSBuildProjectDirectory)\modinfo.json" Bump="false">
+            <Output TaskParameter="Version" PropertyName="ModVersion" />
+        </ModVersionTask>
         <PropertyGroup>
             <PackageStageDir>$(MSBuildProjectDirectory)\obj\package\$(Configuration)</PackageStageDir>
-            <PackageZipPath>$(MSBuildProjectDirectory)\dist\$(AssemblyName)_$(Version).zip</PackageZipPath>
+            <PackageZipPath>$(MSBuildProjectDirectory)\dist\$(AssemblyName)_$(ModVersion).zip</PackageZipPath>
         </PropertyGroup>
         <ItemGroup>
             <PackageFiles Include="$(TargetPath);$(MSBuildProjectDirectory)\modinfo.json" />
             <PackageFiles Include="$(MSBuildProjectDirectory)\modicon.png" Condition="Exists('$(MSBuildProjectDirectory)\modicon.png')" />
+            <PackageFiles Include="$(MSBuildProjectDirectory)\LICENSE" Condition="Exists('$(MSBuildProjectDirectory)\LICENSE')" />
         </ItemGroup>
         <RemoveDir Directories="$(PackageStageDir)" />
+        <MakeDir Directories="$(PackageStageDir);$(MSBuildProjectDirectory)\dist" />
         <Copy SourceFiles="@(PackageFiles)" DestinationFolder="$(PackageStageDir)" />
-        <MakeDir Directories="$(MSBuildProjectDirectory)\dist" />
         <Delete Files="$(PackageZipPath)" ContinueOnError="true" />
         <ZipDirectory SourceDirectory="$(PackageStageDir)" DestinationFile="$(PackageZipPath)" Overwrite="true" />
         <Message Importance="high" Text="Created mod package: $(PackageZipPath)" />
+    </Target>
+
+    <!-- After packaging a Release build, deploy the zip straight into the game's Mods folder: remove any
+         previous build of this mod there, then copy the fresh zip. Skipped for Debug and with
+         -p:NoDeploy=true, or when the Mods folder doesn't exist (e.g. CI). -->
+    <Target Name="DeployMod" AfterTargets="PackageMod"
+        Condition="'$(Configuration)' == 'Release' and '$(DesignTimeBuild)' != 'true' and '$(NoDeploy)' != 'true' and Exists('$(ModsDeployDir)') and Exists('$(PackageZipPath)')">
+        <ItemGroup>
+            <OldDeployedZips Include="$(ModsDeployDir)\$(AssemblyName)_*.zip" />
+        </ItemGroup>
+        <Delete Files="@(OldDeployedZips)" ContinueOnError="true" />
+        <Copy SourceFiles="$(PackageZipPath)" DestinationFolder="$(ModsDeployDir)" OverwriteReadOnlyFiles="true" />
+        <Message Importance="high" Text="Deployed mod to: $(ModsDeployDir)\$(AssemblyName)_$(ModVersion).zip" />
     </Target>
 
 </Project>

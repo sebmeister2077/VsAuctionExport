@@ -221,6 +221,10 @@ dotnet build -c Release
 ```
 
 References the local game DLLs under `%APPDATA%\Vintagestory` (override with the `VintagestoryDir`
-MSBuild property). Every build writes a drop-in package, `dist\VsAuctionExport_<Version>.zip`,
-containing `VsAuctionExport.dll` and `modinfo.json`. Put it in the **server's** `Mods/` folder;
-clients don't need it. Keep `<Version>` in the csproj in sync with `version` in `modinfo.json`.
+MSBuild property). Every build writes a drop-in package, `dist\VsAuctionExport_<version>.zip`,
+containing `VsAuctionExport.dll` and `modinfo.json`, where `<version>` is read from `modinfo.json`.
+Put it in the **server's** `Mods/` folder; clients don't need it.
+
+Release builds also bump the patch number in `modinfo.json` (skip with `-p:NoBump=true`) and copy
+the zip into `%APPDATA%\VintagestoryData\Mods`, replacing older builds (skip with `-p:NoDeploy=true`;
+override the target with `ModsDeployDir`).
