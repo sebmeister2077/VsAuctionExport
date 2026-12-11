@@ -1,4 +1,8 @@
-# VsAuctionExport
+# vintagestory-auction-export
+
+> The repository was renamed from `VsAuctionExport`. The mod itself keeps its original identifiers
+> (modid `vsauctionexport`, `VsAuctionExport.dll`, `ModConfig/VsAuctionExport.json`) so existing
+> server installs and configs keep working.
 
 A standalone **server-side** Vintage Story mod (1.22, `net10.0`) that tracks **every** Auction
 House listing — including the terminal `Expired` / `SoldRetrieved` states the public API omits,
@@ -67,7 +71,8 @@ The gzipped (`Content-Encoding: gzip`) body is an envelope:
 ```
 
 Field names mirror `Vintagestory.GameContent.Auction` and the consumer JSONL schema
-(`extract-VS-waypoints/backend/process_auction_data.py`), so the `auctions` array can be appended
+(The Cairn backend's `backend/process_auction_data.py`, copied to
+[tools/auction-pipeline/process_auction_data.py](tools/auction-pipeline/process_auction_data.py)), so the `auctions` array can be appended
 to `auction-events.jsonl` and processed unchanged. `observedUtc` is when the mod first saw the
 auction (since the last server start), and `lastObservedUtc` is the last time it was seen.
 

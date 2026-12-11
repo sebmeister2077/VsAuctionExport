@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert VsAuctionExport snapshot envelopes into an auction-analytics dataset.
+"""Convert vintagestory-auction-export snapshot envelopes into an auction-analytics dataset.
 
 This reproduces, offline, what the reference receiving backend does with every
 POST to its webhook (``/api/contribute-auctions``) and on the rebuild that

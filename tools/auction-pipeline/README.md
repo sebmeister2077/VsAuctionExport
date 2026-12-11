@@ -1,6 +1,6 @@
 # Auction pipeline (reference implementation)
 
-The code in this folder turns VsAuctionExport snapshot envelopes into a computed auction-analytics
+The code in this folder turns vintagestory-auction-export snapshot envelopes into a computed auction-analytics
 dataset. It is the same code the reference receiving backend runs. Any host that accepts the mod's
 webhook can run it as-is or adapt it. See [../../DATA_PROCESSING.md](../../DATA_PROCESSING.md) for
 the full description.

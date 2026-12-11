@@ -1,4 +1,4 @@
-# Data processing — from VsAuctionExport snapshots to an auction-analytics dataset
+# Data processing — from vintagestory-auction-export snapshots to an auction-analytics dataset
 
 This document describes how the reference receiving backend (`/api/contribute-auctions`, run by The
 Cairn) processes the snapshot envelope (see [README.md](README.md#payload)) into the public datasets
@@ -17,7 +17,7 @@ with a standalone converter that reproduces the whole server-side pipeline offli
 ## 1. Overview
 
 ```text
- VsAuctionExport (game server)
+ vintagestory-auction-export (game server)
    │  on every collection (RetrieveAuction hook): save the auction's final record
    │  every 60 s: reconcile all auctions (fallback)
    │  every IntervalHours / PostAtUtcHour: POST gzipped, HMAC-signed envelope
@@ -55,7 +55,7 @@ can't be confused. The client mod reads one dataset: the one its data URL points
 
 ## 2. Where the code lives
 
-| Step | Source (backend repo `extract-VS-waypoints`) | Copy in this repo |
+| Step | Source (The Cairn backend repo, `extract-VS-waypoints` on GitHub) | Copy in this repo |
 | --- | --- | --- |
 | Receiver: auth, conversion, cumulative merge, server metadata | `backend/app/routes/contribute_auctions.py` | reproduced in `tools/auction-pipeline/convert_snapshot.py` (`to_record`, `plausible`) |
 | N-way lattice merge | `backend/app/core/auction_merge.py` | [`tools/auction-pipeline/auction_merge.py`](tools/auction-pipeline/auction_merge.py) |
@@ -88,8 +88,8 @@ The copies were taken from backend commit `780b139` (`process_auction_data.py` l
 
   | `mode` | Effect on this server's stored history |
   | --- | --- |
-  | `append` (default) | The snapshot is lattice-merged into the stored history (§3.2). History accumulates, so an auction that vanilla has deleted (fully settled) stays in the dataset. Use this with VsAuctionExport. |
-  | `full` | The stored history is **replaced** by this snapshot. Only use this when the payload is the complete history, e.g. to reset the source or re-upload a cleaned dataset. With a normal VsAuctionExport snapshot, every auction settled before the last export would be lost. |
+  | `append` (default) | The snapshot is lattice-merged into the stored history (§3.2). History accumulates, so an auction that vanilla has deleted (fully settled) stays in the dataset. Use this with this mod. |
+  | `full` | The stored history is **replaced** by this snapshot. Only use this when the payload is the complete history, e.g. to reset the source or re-upload a cleaned dataset. With a normal snapshot from this mod, every auction settled before the last export would be lost. |
 
   Any other value is rejected with **400**. The mode is part of the URL, so it is not covered by the
   HMAC signature. With `append`, if the stored history can't be read, or a rebuild holds the memory

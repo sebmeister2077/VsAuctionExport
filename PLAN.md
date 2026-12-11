@@ -1,4 +1,4 @@
-# VsAuctionExport — Implementation Plan
+# vintagestory-auction-export — Implementation Plan
 
 A standalone **server-side** Vintage Story mod that, once per day (configurable), takes a
 **full snapshot of every auction** on the server — including terminal `Expired` /
@@ -29,7 +29,7 @@ operator controls.
   `ItemStack` (resolvable server-side: `GetName()`, `Collectible.Code`, `StackSize`, `Attributes`).
 - Public `GetActiveAuctions()` only returns Active + Sold → NOT enough (misses Expired /
   SoldRetrieved) → reflection required for the full set.
-- Target consumer schema: `extract-VS-waypoints/backend/process_auction_data.py` reads
+- Target consumer schema: `the-cairn/backend/process_auction_data.py` reads
   `auction-events.jsonl` with PascalCase fields + `observedUtc` / `lastObservedUtc`. Mirror it so
   the existing pipeline works. Reference DTO: `vintagestory-midm/src/Auction/AuctionModels.cs`
   (`AuctionRecord`).
@@ -55,7 +55,7 @@ operator controls.
   spool next cycle / on startup; cap spool count (drop oldest). Everything wrapped in try/catch →
   `api.Logger`; never throw into the tick.
 - **Compression**: gzip the body (`Content-Encoding: gzip`).
-- **Location**: new repo `VsAuctionExport/`.
+- **Location**: new repo `vintagestory-auction-export/`.
 
 ## Steps
 
@@ -104,13 +104,13 @@ operator controls.
   target), `StartServerSide` pattern, `GetActiveAuctions`.
 - `vssurvivalmod/Systems/Auction/AuctionPackets.cs` — `Auction` + `AuctionsData` shapes (map source).
 - `vintagestory-midm/src/Auction/AuctionModels.cs` — `AuctionRecord` = target DTO field names.
-- `extract-VS-waypoints/backend/process_auction_data.py` — consumer schema (jsonl keys, dedup rules).
-- `extract-VS-waypoints/backend/app/routes/contribute_traders.py` — receiver endpoint template.
-- `VsAuctionExport/*` — this mod.
+- `the-cairn/backend/process_auction_data.py` — consumer schema (jsonl keys, dedup rules).
+- `the-cairn/backend/app/routes/contribute_traders.py` — receiver endpoint template.
+- `vintagestory-auction-export/*` — this mod.
 
 ## Verification
 
-1. `dotnet build` VsAuctionExport (net10.0) clean; drop into `Mods/`, server starts, logs
+1. `dotnet build` VsAuctionExport.csproj (net10.0) clean; drop into `Mods/`, server starts, logs
    `[auctionexport] loaded, next post at …`.
 2. `/auctionexport now` → local receiver (netcat / webhook.site / `python -m http.server`) shows the
    POST with the correct envelope, gzip, and an HMAC header that verifies against the secret.
