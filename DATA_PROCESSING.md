@@ -111,10 +111,13 @@ snapshot is harmless.
 
 ### 3.3 Processing (`process_auction_data.build_artifacts`)
 
-1. **Dedup** to one row per `AuctionId` (`dedup_latest`).
+1. **Dedup** to one row per `AuctionId` (`dedup_latest`). **A record without `Price` is skipped**
+   (a warning reports how many), so it is never counted as a 0-gear sale.
 2. **Decode the item from `Item.RawHex`** (`decode_itemstack`). The hex is the serialized
-   `ItemStack` (`int32 class`, `int32 id`, `int32 stackSize`, then the attribute tree). **A record
-   without `RawHex` is skipped.**
+   `ItemStack` (`int32 class`, `int32 id`, `int32 stackSize`, then the attribute tree). Without
+   `RawHex`, the stack is rebuilt from `Item.ClassId` / `Id` / `StackSize` with the flat
+   `Item.Attributes` (`stack_from_item_fields`); nested attributes are then unavailable, so chiseled
+   designs and liquids are not split (step 4).
 3. **Resolve the item:** the name and code come from the envelope's `Item.Name` / `Item.Code`, then
    the game registry. Block ids are offset by 20,000,000 so they never collide with item ids.
 4. **Split composite items:**
@@ -138,9 +141,9 @@ snapshot is harmless.
 | Envelope (`auctions[]`) | `listings.json` | Notes |
 | --- | --- | --- |
 | `AuctionId` | `auctionId` | |
-| `Item.RawHex` | `itemId`, `classType`, `qty`, `attrs`, `variant`, `chisel`, `liquid`, `animal` | **required** |
+| `Item.RawHex` | `itemId`, `classType`, `qty`, `attrs`, `variant`, `chisel`, `liquid`, `animal` | preferred; fallback `Item.ClassId`/`Id`/`StackSize` + `Item.Attributes` |
 | `Item.Name`, `Item.Code` | `name`, `category` (+ `items.json` `code`) | |
-| `Price` | `price`, `pricePerUnit` (= price / qty) | missing ⇒ 0 (would corrupt stats) |
+| `Price` | `price`, `pricePerUnit` (= price / qty) | missing ⇒ record skipped |
 | `TraderCut` | `traderCut` | |
 | `State` | `state`, `sold` (`Sold`/`SoldRetrieved`), `verdictObserved` | |
 | `PostedTotalHours` | `postedTotalHours` | drives windowed analytics |
@@ -150,7 +153,8 @@ snapshot is harmless.
 | `SellerName`, `SellerUid` | `sellerName`, `sellerUid` | **public** |
 | `BuyerName`, `BuyerUid` | `buyerName`, `buyerUid` | **public** |
 | `observedUtc`, `lastObservedUtc` | same | |
-| `ExpireTotalHours`, `MoneyCollected`, `SrcY`/`DstY`, entity ids, `Item.Attributes` | — | used for merging only, or not used |
+| `ExpireTotalHours`, `MoneyCollected`, `SrcY`/`DstY`, entity ids | — | used for merging only, or not used |
+| `Item.Attributes` | `attrs` | only when `Item.RawHex` is absent |
 
 The **Auction Cairn Analytics** mod downloads `manifest.json` (version pointer), then
 `summary.json` (`itemStats[]`), `items.json` (`itemId → code/name/category`) and `listings.json`. It
@@ -160,8 +164,8 @@ uses `listings.json` to recompute per-item stats for its "last N days" / "last N
 
 | Setting | Needed value | Why |
 | --- | --- | --- |
-| `Fields.IncludeRawItemHex` | `true` | records without it are dropped (step 3.3.2) |
-| `Fields.IncludePrices` | `true` | missing prices become 0 and corrupt every price statistic |
+| `Fields.IncludeRawItemHex` | `true` recommended | without it items are rebuilt from `ClassId`/`Id`/`StackSize`: chiseled designs and liquids are no longer split, and clutter/animal splits also need `IncludeItemAttributes` (step 3.3.2) |
+| `Fields.IncludePrices` | `true` | records without a price are skipped, so nothing is published |
 | `Fields.IncludeTimestamps` | `true` | needed for time to sell, the analytics windows, duration/deposit, and the price index |
 | `Fields.States` | `[]` (all) | expired listings are needed for sell-through and sell likelihood |
 | `Fields.IncludeSellerIdentity` / `IncludeBuyerIdentity` | `true` recommended | spam detection and the own-seller exclusion need a stable seller id; leaderboards need both |

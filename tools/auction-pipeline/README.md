@@ -9,7 +9,7 @@ the full description.
 | --- | --- |
 | `convert_snapshot.py` | Standalone converter: envelope(s) from **one** server → `listings.json`, `summary.json`, `items.json`, `manifest.json`. Reproduces the receiver plus the rebuild. |
 | `auction_merge.py` | N-way lattice merge of auction records. |
-| `process_auction_data.py` | Dedup, item decoding (`Item.RawHex`) and statistics. |
+| `process_auction_data.py` | Dedup, item decoding (`Item.RawHex`, or `ClassId`/`Id`/`StackSize` when absent) and statistics. |
 
 Requires Python 3.9+ and no third-party packages.
 

@@ -174,10 +174,10 @@ Every auction (all states) is always captured; these toggles decide which *colum
 | `Fields.AnonymizeUsers` | bool | `false` | When identity is included, replace names/UIDs with a stable salted HMAC hash (comparable across snapshots but not reversible) instead of plaintext. Default `false` emits real names/UIDs — see the privacy notice above. |
 | `Fields.AnonymizationSalt` | string | auto | Salt for the anonymization hash. Generated automatically when anonymization is first enabled. Changing it makes new hashes incomparable with previously exported data. |
 | `Fields.IncludeTraderLocations` | bool | `true` | Include the source/destination auctioneer coordinates and entity ids. `false` drops all `Src*`/`Dst*` fields. |
-| `Fields.IncludePrices` | bool | `true` | Include `Price` and `TraderCut`. |
+| `Fields.IncludePrices` | bool | `true` | Include `Price` and `TraderCut`. The reference pipeline skips auctions without a price. |
 | `Fields.IncludeTimestamps` | bool | `true` | Include the in-game hour fields (`PostedTotalHours`, `ExpireTotalHours`, `RetrievableTotalHours`, `InitialDurationHours`). |
-| `Fields.IncludeItemAttributes` | bool | `true` | Include the item's flat top-level NBT attributes (durability, etc.). |
-| `Fields.IncludeRawItemHex` | bool | `true` | Include the full serialized `ItemStack` as hex (`Item.RawHex`) — needed for exact offline item resolution by the consumer pipeline. Disable to shrink payloads if you only need code/name. |
+| `Fields.IncludeItemAttributes` | bool | `true` | Include the item's flat top-level NBT attributes (durability, etc.). `Item.RawHex` also contains every attribute, so disable both to keep attributes on the server. |
+| `Fields.IncludeRawItemHex` | bool | `true` | Include the full serialized `ItemStack` as hex (`Item.RawHex`) — needed for exact offline item resolution by the consumer pipeline. Without it the pipeline falls back to `ClassId`/`Id`/`StackSize` and the flat attributes, losing chiseled-design and liquid detail. |
 | `Fields.States` | string[] | `[]` (all) | Restrict which auction states are exported. Empty = every state. Otherwise list any of `"Active"`, `"Sold"`, `"SoldRetrieved"`, `"Expired"` (case-insensitive), e.g. `["Sold","Expired"]`. |
 
 

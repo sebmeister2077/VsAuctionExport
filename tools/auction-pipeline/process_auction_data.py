@@ -345,6 +345,26 @@ def decode_itemstack(raw_hex: Optional[str]) -> Optional[Dict[str, Any]]:
     }
 
 
+def stack_from_item_fields(raw_item: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Fallback for events exported without ``Item.RawHex`` (the export mod's
+    ``IncludeRawItemHex: false``): rebuild the stack header from the plain
+    ``ClassId``/``Id``/``StackSize`` fields. Attributes come from the shallow
+    ``Item.Attributes`` (flat scalars only), so nested-data splits such as
+    chiseled designs and liquid contents are unavailable for these events."""
+    if not isinstance(raw_item, dict):
+        return None
+    class_id, item_id, stack_size = (raw_item.get(k) for k in ("ClassId", "Id", "StackSize"))
+    if not all(isinstance(v, int) and not isinstance(v, bool) for v in (class_id, item_id, stack_size)):
+        return None
+    attrs = raw_item.get("Attributes")
+    return {
+        "classType": "Item" if class_id == 1 else "Block",
+        "itemId": item_id,
+        "stackSize": max(1, stack_size),
+        "attributes": dict(attrs) if isinstance(attrs, dict) else {},
+    }
+
+
 # --------------------------------------------------------------------------- #
 # Item map / naming
 # --------------------------------------------------------------------------- #
@@ -1319,12 +1339,20 @@ def build_records(
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Dict[str, Any]]]:
     records: List[Dict[str, Any]] = []
     items_catalog: Dict[str, Dict[str, Any]] = {}
+    skipped_unpriced = 0
 
     for row in rows:
-        stack = decode_itemstack((row.get("Item") or {}).get("RawHex"))
+        # Exported with IncludePrices=false: a priced record is the unit of every
+        # statistic (and `price` is non-nullable for consumers), so skip it rather
+        # than count it as a 0-gear sale.
+        if row.get("Price") is None:
+            skipped_unpriced += 1
+            continue
+        raw_item = row.get("Item") or {}
+        stack = decode_itemstack(raw_item.get("RawHex")) or stack_from_item_fields(raw_item)
         if stack is None:
             continue
-        item = resolve_item(stack, row.get("Item") or {}, item_map, registry)
+        item = resolve_item(stack, raw_item, item_map, registry)
         attrs = stack["attributes"] or None
 
         # Clutter, tapestry and crate are one block id hiding many distinct
@@ -1506,6 +1534,8 @@ def build_records(
             }
         )
 
+    if skipped_unpriced:
+        print(f"[warn] skipped {skipped_unpriced:,} auction(s) without a Price (exported with IncludePrices=false)")
     flag_spam(records)
     flag_external_trades(records)
     compute_reference_prices(records)
