@@ -9,6 +9,8 @@
         <RootNamespace>AuctionExport</RootNamespace>
         <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
         <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+        <!-- Local, gitignored test harness has its own helper-mod project. -->
+        <DefaultItemExcludes>$(DefaultItemExcludes);test-harness\**</DefaultItemExcludes>
     </PropertyGroup>
 
     <!-- Vintage Story game assemblies. Resolved from the local install; never packaged. -->

@@ -16,3 +16,6 @@ __pycache__/
 ## OS
 Thumbs.db
 .DS_Store
+
+## Local test harness (receiver, helper mod, e2e runner)
+test-harness/
